@@ -1,0 +1,25 @@
+Rule1:
+  sheets:
+    - "AccountA.xlsx|Sheet1"
+    - 'CreditCard-\d{4}-\d{2}\.xlsx|Sheet1'
+  withHeader: true
+  account: CIBC
+  currency: CAD
+  columns:
+    date: Date
+    description: Description
+    amount: Amount
+    transfer: TransferAccount
+    import_flag: Import
+Rule2:
+  sheets:
+    - "RBC.xlsx|Sheet1"
+  withHeader: false
+  account: RBC Checking
+  currency: USD
+  columns:
+    date: A
+    description: B
+    amount: C
+    transfer: D
+    import_flag: E

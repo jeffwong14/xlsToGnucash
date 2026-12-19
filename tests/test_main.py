@@ -1,6 +1,10 @@
 import unittest
+import sys
+from datetime import datetime
+from types import ModuleType
+from unittest.mock import MagicMock, patch
 
-from xlstognc.Main import parse_args
+from xlstognc.Main import main, parse_args
 
 
 class ParseArgsTest(unittest.TestCase):
@@ -24,6 +28,63 @@ class ParseArgsTest(unittest.TestCase):
         ])
 
         self.assertTrue(args.debug)
+
+
+class MainImportTest(unittest.TestCase):
+    def test_initializes_writer_with_sheet_account_and_all_import_dates(self) -> None:
+        dates = [datetime(2026, 1, 1), datetime(2026, 1, 2)]
+        records = [
+            {
+                "date": date,
+                "description": "description",
+                "amount": 1.0,
+                "account": "source",
+                "transfer": "transfer",
+                "currency": "USD",
+            }
+            for date in dates
+        ]
+        mapping = {"account": "source"}
+        account_mapping = object()
+        reader = MagicMock()
+        reader.load.return_value.iterrows.return_value = enumerate(records)
+        reader.normalize_row.side_effect = lambda row: row
+        writer = MagicMock()
+        writer_factory = MagicMock(return_value=writer)
+        modules = {}
+        for module_name, class_name, value in (
+            ("ExcelReader", "ExcelReader", MagicMock(return_value=reader)),
+            ("GnucashWriter", "GnuCashWriter", writer_factory),
+            ("ParseColumnMapping", "ParseColumnMapping", MagicMock(
+                return_value=MagicMock(get_mapping=MagicMock(return_value=mapping))
+            )),
+            ("AccountMapping", "AccountMapping", MagicMock(return_value=account_mapping)),
+        ):
+            module = ModuleType(module_name)
+            setattr(module, class_name, value)
+            modules[f"xlstognc.{module_name}"] = module
+
+        with patch.dict(sys.modules, modules):
+            main([
+                "-f", "transactions.xlsx",
+                "-m", "mapping.yml",
+                "-a", "accounts.properties",
+                "-g", "book.gnucash",
+            ])
+
+        book, passed_mapping, passed_account_mapping, import_dates = writer_factory.call_args.args
+        self.assertEqual(
+            (book, passed_mapping, passed_account_mapping),
+            ("book.gnucash", mapping, account_mapping),
+        )
+        self.assertEqual(list(import_dates), dates)
+        self.assertEqual(writer.add_transaction.call_count, 2)
+        writer.add_transaction.assert_any_call(
+            date=dates[0], description="description", amount=1.0,
+            xfer_name="transfer",
+        )
+        writer.save.assert_called_once_with()
+        writer.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

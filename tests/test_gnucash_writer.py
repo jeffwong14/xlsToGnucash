@@ -1,16 +1,70 @@
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import ModuleType
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+
+class FakeDatePredicate:
+    def __init__(self, comparison: str, date_match: str, date: datetime) -> None:
+        self.comparison = comparison
+        self.date_match = date_match
+        self.date = date
+
+
+class FakeQuery:
+    results = []
+    run_error = None
+    instances = []
+
+    def __init__(self) -> None:
+        self.terms = []
+        self.guid_matches = []
+        self.destroyed = False
+        self.run_calls = 0
+        self.__class__.instances.append(self)
+
+    def search_for(self, object_type: str) -> None:
+        self.object_type = object_type
+
+    def set_book(self, book) -> None:
+        self.book = book
+
+    def add_term(self, path: list[str], predicate, operator: str) -> None:
+        self.terms.append((path, predicate, operator))
+
+    def add_guid_match(self, path: list[str], guid, operator: str) -> None:
+        self.guid_matches.append((path, guid, operator))
+
+    def run(self) -> list:
+        self.run_calls += 1
+        if self.__class__.run_error:
+            raise self.__class__.run_error
+        return self.__class__.results
+
+    def destroy(self) -> None:
+        self.destroyed = True
+
+
+class FakeSplitBinding:
+    def __new__(cls, *args, instance=None, **kwargs):
+        if instance is not None:
+            return instance
+        return super().__new__(cls)
 
 
 gnucash_module = ModuleType("gnucash")
 gnucash_module.Session = object
 gnucash_module.Transaction = object
-gnucash_module.Split = object
+gnucash_module.Split = FakeSplitBinding
+gnucash_module.Query = FakeQuery
+gnucash_module.QOF_COMPARE_GTE = "gte"
+gnucash_module.QOF_COMPARE_LTE = "lte"
+gnucash_module.QOF_DATE_MATCH_NORMAL = "normal"
+gnucash_module.QOF_QUERY_AND = "and"
 gnucash_core_module = ModuleType("gnucash.gnucash_core")
 gnucash_core_module.GncNumeric = object
+gnucash_core_module.QueryDatePredicate = FakeDatePredicate
 
 with patch.dict(
     sys.modules,
@@ -76,6 +130,126 @@ class FindAccountTest(unittest.TestCase):
 
 
 class AddTransactionTest(unittest.TestCase):
+    def setUp(self) -> None:
+        FakeQuery.results = []
+        FakeQuery.run_error = None
+        FakeQuery.instances = []
+
+    def test_duplicate_index_uses_exact_import_date_range(self) -> None:
+        import_start = datetime(2026, 1, 10)
+        import_end = datetime(2026, 2, 20)
+
+        class FakeTransaction:
+            def __init__(self, posted_date: datetime) -> None:
+                self.posted_date = posted_date
+
+            def GetDate(self) -> int:
+                return int(self.posted_date.timestamp())
+
+        class FakeAmount:
+            def to_double(self) -> float:
+                return 12.34
+
+        class FakeSplit:
+            def __init__(self, posted_date: datetime) -> None:
+                self.transaction = FakeTransaction(posted_date)
+
+            def GetParent(self) -> FakeTransaction:
+                return self.transaction
+
+            def GetAmount(self) -> FakeAmount:
+                return FakeAmount()
+
+        class FakeAccountWithSplits:
+            def GetGUID(self) -> str:
+                return "account-guid"
+
+        FakeQuery.results = [FakeSplit(import_start), FakeSplit(import_end)]
+        account = FakeAccountWithSplits()
+        session = MagicMock()
+        mapping = MagicMock()
+        mapping.get.return_value = "mapped account"
+        with (
+            patch.dict(GnuCashWriter.__init__.__globals__, {"Session": lambda _: session}),
+            patch.object(GnuCashWriter, "find_account", return_value=account) as find_account,
+        ):
+            writer = GnuCashWriter(
+                "book",
+                {"account": "account"},
+                mapping,
+                [import_start, import_end],
+            )
+
+        mapping.get.assert_called_once_with("account")
+        find_account.assert_called_once_with("mapped account")
+        self.assertIs(writer.account, account)
+        self.assertTrue(writer._has_duplicate(import_start, 12.34))
+        self.assertTrue(writer._has_duplicate(import_end, 12.34))
+        self.assertFalse(writer._has_duplicate(import_start - timedelta(days=1), 12.34))
+        self.assertFalse(writer._has_duplicate(import_end + timedelta(days=1), 12.34))
+        self.assertEqual(
+            writer._duplicate_index,
+            {
+                (import_start.date(), 1234),
+                (import_end.date(), 1234),
+            },
+        )
+        query = FakeQuery.instances[0]
+        self.assertEqual(query.object_type, "Split")
+        self.assertIs(query.book, writer.book)
+        self.assertEqual(
+            [
+                (path, predicate.comparison, predicate.date)
+                for path, predicate, _operator in query.terms
+            ],
+            [
+                (["trans", "date-posted"], "gte", import_start.date()),
+                (["trans", "date-posted"], "lte", import_end.date()),
+            ],
+        )
+        self.assertEqual(
+            query.guid_matches,
+            [(["account", "guid"], "account-guid", "and")],
+        )
+        self.assertTrue(query.destroyed)
+
+    def test_initialization_closes_session_if_preloading_fails(self) -> None:
+        session = MagicMock()
+        account = MagicMock()
+        FakeQuery.run_error = RuntimeError("index failed")
+        with (
+            patch.dict(GnuCashWriter.__init__.__globals__, {"Session": lambda _: session}),
+            patch.object(GnuCashWriter, "find_account", return_value=account),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "index failed"):
+                GnuCashWriter(
+                    "book",
+                    {"account": "account"},
+                    MagicMock(),
+                    [datetime(2026, 1, 1)],
+                )
+
+        session.end.assert_called_once_with()
+        self.assertTrue(FakeQuery.instances[0].destroyed)
+
+    def test_missing_source_account_skips_transaction(self) -> None:
+        session = MagicMock()
+        with (
+            patch.dict(GnuCashWriter.__init__.__globals__, {"Session": lambda _: session}),
+            patch.object(GnuCashWriter, "find_account", return_value=None),
+        ):
+            writer = GnuCashWriter(
+                "book",
+                {"account": "account"},
+                MagicMock(),
+                [datetime(2026, 1, 1)],
+            )
+            self.assertFalse(
+                writer.add_transaction(
+                    datetime(2026, 1, 1), "description", 1.0, "transfer"
+                )
+            )
+
     def test_sets_posted_date_with_gnucash_binding_method(self) -> None:
         posted_date = datetime(2026, 12, 16)
         transactions = []
@@ -94,6 +268,9 @@ class AddTransactionTest(unittest.TestCase):
 
             def SetDatePostedSecs(self, date: datetime) -> None:
                 self.posted_date = date
+
+            def GetDate(self) -> datetime:
+                return self.posted_date
 
             def SetCurrency(self, _currency) -> None:
                 self.currency = _currency
@@ -119,11 +296,19 @@ class AddTransactionTest(unittest.TestCase):
                 pass
 
         class FakeNumeric:
-            def __init__(self, _numerator: int, _denominator: int) -> None:
-                pass
+            def __init__(self, numerator: int, denominator: int) -> None:
+                self.numerator = numerator
+                self.denominator = denominator
 
             def neg(self):
                 return self
+
+            def to_double(self) -> float:
+                return self.numerator / self.denominator
+
+        class FakeAccountWithSplits:
+            def GetSplitList(self) -> list:
+                return []
 
         class FakeMapping:
             def get(self, name: str) -> str:
@@ -132,7 +317,11 @@ class AddTransactionTest(unittest.TestCase):
         writer = object.__new__(GnuCashWriter)
         writer.book = FakeBook()
         writer.accountMapping = FakeMapping()
-        account = object()
+        writer.account_name = "account"
+        writer.currency = "USD"
+        writer._duplicate_index = set()
+        account = FakeAccountWithSplits()
+        writer.account = account
         transfer = object()
         writer_globals = GnuCashWriter.add_transaction.__globals__
         with (
@@ -144,17 +333,175 @@ class AddTransactionTest(unittest.TestCase):
                     "GncNumeric": FakeNumeric,
                 },
             ),
-            patch.object(writer, "find_account", side_effect=[account, transfer]),
+            patch.object(writer, "find_account", return_value=transfer),
         ):
             result = writer.add_transaction(
-                posted_date, "description", 12.34, "account", "transfer", "USD"
+                posted_date, "description", 12.34, "transfer"
             )
 
         self.assertTrue(result)
         self.assertEqual(transactions[0].posted_date, posted_date)
         self.assertEqual([split.parent for split in splits], [transactions[0]] * 2)
-        self.assertEqual(writer.book.table.lookups, [("CURRENCY", "USD")])
         self.assertEqual(transactions[0].currency, "USD")
+
+    def test_skips_existing_transaction_with_same_account_date_and_amount(self) -> None:
+        posted_date = datetime(2026, 12, 16)
+        transactions = []
+
+        class FakeExistingTransaction:
+            def GetDate(self) -> int:
+                return int(posted_date.timestamp())
+
+        class FakeTransaction:
+            def __init__(self, _book) -> None:
+                transactions.append(self)
+
+        class FakeSplit:
+            def GetParent(self) -> FakeExistingTransaction:
+                return FakeExistingTransaction()
+
+            def GetAmount(self):
+                return FakeNumeric(115, 100)
+
+        class FakeNumeric:
+            def __init__(self, numerator: int, denominator: int) -> None:
+                self.numerator = numerator
+                self.denominator = denominator
+
+            def to_double(self) -> float:
+                return self.numerator / self.denominator
+
+        class FakeAccountWithSplits:
+            def GetGUID(self) -> str:
+                return "account-guid"
+
+        class FakeMapping:
+            def get(self, name: str) -> str:
+                return name
+
+        writer = object.__new__(GnuCashWriter)
+        writer.book = FakeBook()
+        writer.accountMapping = FakeMapping()
+        writer.account_name = "account"
+        writer.currency = object()
+        writer.account = FakeAccountWithSplits()
+        writer._duplicate_index = set()
+        FakeQuery.results = [FakeSplit()]
+        writer.set_import_date_range([posted_date])
+        writer_globals = GnuCashWriter.add_transaction.__globals__
+        with (
+            patch.dict(
+                writer_globals,
+                {
+                    "Transaction": FakeTransaction,
+                    "GncNumeric": FakeNumeric,
+                },
+            ),
+            patch.object(
+                writer,
+                "find_account",
+                return_value=object(),
+            ),
+        ):
+            result = writer.add_transaction(
+                posted_date, "description", 1.15, "transfer"
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(transactions, [])
+
+    def test_reuses_duplicate_index_and_adds_successful_transaction(self) -> None:
+        posted_date = datetime(2026, 12, 16)
+        transactions = []
+
+        class FakeTransaction:
+            def __init__(self, _book) -> None:
+                transactions.append(self)
+
+            def BeginEdit(self) -> None:
+                pass
+
+            def SetDescription(self, _description: str) -> None:
+                pass
+
+            def SetDatePostedSecs(self, _date: datetime) -> None:
+                pass
+
+            def SetCurrency(self, _currency) -> None:
+                pass
+
+            def CommitEdit(self) -> None:
+                pass
+
+        class FakeSplit:
+            def __init__(self, _book) -> None:
+                pass
+
+            def SetParent(self, _parent) -> None:
+                pass
+
+            def SetAccount(self, _account) -> None:
+                pass
+
+            def SetValue(self, _value) -> None:
+                pass
+
+            def SetAmount(self, _amount) -> None:
+                pass
+
+        class FakeNumeric:
+            def __init__(self, numerator: int, denominator: int) -> None:
+                self.numerator = numerator
+                self.denominator = denominator
+
+            def neg(self):
+                return self
+
+        class FakeAccountWithSplits:
+            def GetGUID(self) -> str:
+                return "account-guid"
+
+        class FakeMapping:
+            def get(self, name: str) -> str:
+                return name
+
+        writer = object.__new__(GnuCashWriter)
+        writer.book = FakeBook()
+        writer.accountMapping = FakeMapping()
+        writer.account_name = "account"
+        writer.currency = object()
+        writer._duplicate_index = set()
+        account = FakeAccountWithSplits()
+        writer.account = account
+        writer.set_import_date_range([posted_date])
+        transfer = object()
+        writer_globals = GnuCashWriter.add_transaction.__globals__
+        with (
+            patch.dict(
+                writer_globals,
+                {
+                    "Transaction": FakeTransaction,
+                    "Split": FakeSplit,
+                    "GncNumeric": FakeNumeric,
+                },
+            ),
+            patch.object(
+                writer,
+                "find_account",
+                return_value=transfer,
+            ),
+        ):
+            first_result = writer.add_transaction(
+                posted_date, "description", 12.34, "transfer"
+            )
+            duplicate_result = writer.add_transaction(
+                posted_date, "description", 12.34, "transfer"
+            )
+
+        self.assertTrue(first_result)
+        self.assertFalse(duplicate_result)
+        self.assertEqual(FakeQuery.instances[0].run_calls, 1)
+        self.assertEqual(len(transactions), 1)
 
 
 if __name__ == "__main__":

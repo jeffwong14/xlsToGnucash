@@ -1,8 +1,19 @@
 
 import logging
+from datetime import datetime, timedelta
+from typing import Any
 
-from gnucash import Session, Transaction, Split
-from gnucash.gnucash_core import GncNumeric
+from gnucash import (
+    QOF_COMPARE_GTE,
+    QOF_COMPARE_LTE,
+    QOF_DATE_MATCH_NORMAL,
+    QOF_QUERY_AND,
+    Query,
+    Session,
+    Split,
+    Transaction,
+)
+from gnucash.gnucash_core import GncNumeric, QueryDatePredicate
 
 if __package__:
     from .AccountMapping import AccountMapping
@@ -13,11 +24,23 @@ else:
 # Class: GnuCash Writer
 # ============================================================
 class GnuCashWriter:
-    def __init__(self, gnucash_file, accountMapping: AccountMapping):
+    def __init__(self, gnucash_file, colMapping: dict[str, Any],
+            accountMapping: AccountMapping, import_dates):
         self.session = Session(gnucash_file)
-        self.book = self.session.get_book()
-        self.root = self.book.get_root_account()
-        self.accountMapping = accountMapping
+        initialized = False
+        try:
+            self.book = self.session.get_book()
+            self.root = self.book.get_root_account()
+            self.accountMapping = accountMapping
+            self.account_name = colMapping.get("account", "")
+            self.account = self.find_account(self.accountMapping.get(self.account_name))
+            self.currency = self.book.get_table().lookup('CURRENCY', colMapping.get("currency", "CAD"))
+            self._duplicate_index = set()
+            self.set_import_date_range(import_dates)
+            initialized = True
+        finally:
+            if not initialized:
+                self.session.end()
 
     def find_account(self, name, parent=None):
         if parent is None:
@@ -48,25 +71,92 @@ class GnuCashWriter:
                 return child
         return None
 
-    def add_transaction(self, date, description, amount, acct_name, xfer_name, currency):
-        acct = self.find_account(self.accountMapping.get(acct_name))
+    @staticmethod
+    def _duplicate_key(date, amount_cents):
+        target_date = date.date() if isinstance(date, datetime) else date
+        return target_date, amount_cents
+
+    @staticmethod
+    def _amount_to_cents(amount):
+        return round(amount * 100)
+
+    def set_import_date_range(self, import_dates):
+        self._duplicate_index.clear()
+        dates = [
+            date.date() if isinstance(date, datetime) else date
+            for date in import_dates
+        ]
+        if not self.account:
+            return
+
+        date_range = (
+            min(dates),
+            max(dates),
+        ) if dates else None
+        query = Query()
+        try:
+            query.search_for("Split")
+            query.set_book(self.book)
+            if date_range:
+                for comparison, query_date in (
+                    (QOF_COMPARE_GTE, date_range[0]),
+                    (QOF_COMPARE_LTE, date_range[1]),
+                ):
+                    predicate = QueryDatePredicate(
+                        comparison, QOF_DATE_MATCH_NORMAL, query_date
+                    )
+                    query.add_term(
+                        ["trans", "date-posted"], predicate, QOF_QUERY_AND
+                    )
+            query.add_guid_match(
+                ["account", "guid"], self.account.GetGUID(), QOF_QUERY_AND
+            )
+            for split_instance in query.run():
+                split = Split(instance=split_instance)
+                txn = split.GetParent()
+                posted_secs = txn.GetDate()
+                posted_date = (
+                    posted_secs.date()
+                    if isinstance(posted_secs, datetime)
+                    else datetime.fromtimestamp(posted_secs).date()
+                )
+                amount_cents = self._amount_to_cents(split.GetAmount().to_double())
+                self._duplicate_index.add(
+                    self._duplicate_key(posted_date, amount_cents)
+                )
+        finally:
+            query.destroy()
+
+    def _has_duplicate(self, date, amount):
+        target_key = self._duplicate_key(date, self._amount_to_cents(amount))
+        return target_key in self._duplicate_index
+
+    def add_transaction(self, date, description, amount, xfer_name):
+        acct = self.account
         xfer = self.find_account(self.accountMapping.get(xfer_name))
         logging.debug(f"Finding accounts: " +
-                      f"acct={acct_name} ({acct}), "
+                      f"acct={self.account_name} ({acct}), "
                       f"xfer={xfer_name} ({xfer})")
 
         if not acct or not xfer:
-            logging.warning(f"Skipping: account not found ({acct_name}, {xfer_name})")
+            logging.warning(f"Skipping: account not found ({self.account_name}, {xfer_name})")
+            return False
+
+        if self._has_duplicate(date, amount):
+            logging.warning(
+                f"Skipping duplicate transaction: {date}, {amount}, {acct}"
+            )
             return False
 
         logging.info(f"Adding transaction: {date}, {description}, {amount}, {acct}, {xfer}")
-        gnc_amount = GncNumeric(int(amount * 100), 100)
+        amount_cents = self._amount_to_cents(amount)
+        gnc_amount = GncNumeric(amount_cents, 100)
 
         txn = Transaction(self.book)
         txn.BeginEdit()
         txn.SetDescription(description)
         txn.SetDatePostedSecs(date)
-        txn.SetCurrency(self.book.get_table().lookup('CURRENCY', currency))
+        txn.SetCurrency(self.currency)
 
         # Split 1
         s1 = Split(self.book)
@@ -82,6 +172,7 @@ class GnuCashWriter:
         s2.SetValue(gnc_amount.neg())
         s2.SetAmount(gnc_amount.neg())
         txn.CommitEdit()
+        self._duplicate_index.add(self._duplicate_key(date, amount_cents))
 
         return True
 

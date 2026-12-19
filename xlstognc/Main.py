@@ -63,27 +63,35 @@ def main(argv=None):
     excel = ExcelReader(mapping, args.filename, sheet=args.sheet)
     df = excel.load()
 
-    writer = GnuCashWriter(args.gnucash_file, acct_mapping)
-
+    writer = None
     try:
+        import_records = []
         for _, row in df.iterrows():
             data = excel.normalize_row(row)
             if data is None:
                 continue  # Skip rows that don't meet the import criteria
+            import_records.append(data)
+
+        writer = GnuCashWriter(
+            args.gnucash_file,
+            mapping,
+            acct_mapping,
+            (data["date"] for data in import_records),
+        )
+        for data in import_records:
             logging.info(f"Importing transaction: {data}")
             writer.add_transaction(
                 date=data["date"],
                 description=data["description"],
                 amount=data["amount"],
-                acct_name=data["account"],
                 xfer_name=data["transfer"],
-                currency=data["currency"],
             )
         writer.save()
     except Exception as e:
         logging.error(f"An error occurred: {e}")
     finally:
-        writer.close()
+        if writer is not None:
+            writer.close()
     print("Import complete.")
 
 

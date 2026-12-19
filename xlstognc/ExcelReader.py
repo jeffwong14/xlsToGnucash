@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import logging
+from typing import Any
 
 import pandas as pd
 
@@ -8,7 +9,7 @@ import pandas as pd
 # Class: Excel Reader
 # ============================================================
 class ExcelReader:
-    def __init__(self, colMapping, filename, sheet="Sheet1"):
+    def __init__(self, colMapping: dict[str, Any], filename, sheet="Sheet1"):
         self.colMapping = colMapping
         self.filename = filename
         self.sheet = sheet
@@ -71,7 +72,5 @@ class ExcelReader:
             "date": pd.to_datetime(self._get_column_value(row, colMap["date"])).to_pydatetime(),
             "description": str(self._get_column_value(row, colMap["description"])),
             "amount": float(self._get_column_value(row, colMap["amount"])),
-            "account": self.colMapping["account"],
-            "currency": self.colMapping.get("currency", "CAD"),
             "transfer": str(self._get_column_value(row, colMap["transfer"])),
         }

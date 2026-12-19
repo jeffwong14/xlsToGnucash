@@ -1,5 +1,5 @@
-# xlsToGnucash
-Read XLS file and store the entries to GNU Cash
+# Import Excel To Gnucash
+Read Excel file and store the entries to GNU Cash
 
 ## Usage
 
@@ -15,10 +15,21 @@ python -m xlstognc.Main \
 
 Run `python -m xlstognc.Main --help` to see all options.
 
+Each sheet mapping specifies one source account. Existing transactions in that
+account are indexed before import, using the import date range to detect matching dates and amounts.
+
 The program can also be run directly from the repository root:
 
 ```bash
 python3 xlstognc/Main.py --help
+```
+## Test
+
+Test cases in tests folder
+
+Running with 
+```
+python3 -m unittest discover -s tests
 ```
 
 ## In Docker

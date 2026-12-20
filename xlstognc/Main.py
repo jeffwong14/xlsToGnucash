@@ -34,6 +34,11 @@ def parse_args(argv=None):
         help="GnuCash file to update"
     )
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="force import even if transactions already exist in the date range",
+    )
+    parser.add_argument(
         "-d", "--debug",
         action="store_true",
         help="Enable debug logging",
@@ -77,6 +82,7 @@ def main(argv=None):
             mapping,
             acct_mapping,
             (data["date"] for data in import_records),
+            force=args.force,
         )
         for data in import_records:
             logging.info(f"Importing transaction: {data}")

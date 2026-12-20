@@ -386,6 +386,7 @@ class AddTransactionTest(unittest.TestCase):
         writer.currency = object()
         writer.account = FakeAccountWithSplits()
         writer._duplicate_index = set()
+        writer.force = False
         FakeQuery.results = [FakeSplit()]
         writer.set_import_date_range([posted_date])
         writer_globals = GnuCashWriter.add_transaction.__globals__
@@ -409,6 +410,48 @@ class AddTransactionTest(unittest.TestCase):
 
         self.assertFalse(result)
         self.assertEqual(transactions, [])
+
+    def test_force_imports_existing_transaction_with_same_account_date_and_amount(
+        self,
+    ) -> None:
+        posted_date = datetime(2026, 12, 16)
+        transaction = MagicMock()
+        split_factory = MagicMock(side_effect=[MagicMock(), MagicMock()])
+        numeric_factory = MagicMock()
+
+        class FakeMapping:
+            def get(self, name: str) -> str:
+                return name
+
+        writer = object.__new__(GnuCashWriter)
+        writer.book = FakeBook()
+        writer.accountMapping = FakeMapping()
+        writer.account_name = "account"
+        writer.currency = object()
+        writer.account = object()
+        writer._duplicate_index = {(posted_date.date(), 115)}
+        writer.force = True
+        writer_globals = GnuCashWriter.add_transaction.__globals__
+        transaction_factory = MagicMock(return_value=transaction)
+        with (
+            patch.dict(
+                writer_globals,
+                {
+                    "Transaction": transaction_factory,
+                    "Split": split_factory,
+                    "GncNumeric": numeric_factory,
+                },
+            ),
+            patch.object(writer, "find_account", return_value=object()),
+        ):
+            result = writer.add_transaction(
+                posted_date, "description", 1.15, "transfer"
+            )
+
+        self.assertTrue(result)
+        transaction_factory.assert_called_once_with(writer.book)
+        transaction.CommitEdit.assert_called_once_with()
+        self.assertEqual(split_factory.call_count, 2)
 
     def test_reuses_duplicate_index_and_adds_successful_transaction(self) -> None:
         posted_date = datetime(2026, 12, 16)
@@ -471,6 +514,7 @@ class AddTransactionTest(unittest.TestCase):
         writer.account_name = "account"
         writer.currency = object()
         writer._duplicate_index = set()
+        writer.force = False
         account = FakeAccountWithSplits()
         writer.account = account
         writer.set_import_date_range([posted_date])

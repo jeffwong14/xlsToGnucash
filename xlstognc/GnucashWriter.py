@@ -25,7 +25,7 @@ else:
 # ============================================================
 class GnuCashWriter:
     def __init__(self, gnucash_file, colMapping: dict[str, Any],
-            accountMapping: AccountMapping, import_dates):
+            accountMapping: AccountMapping, import_dates, force=False):
         self.session = Session(gnucash_file)
         initialized = False
         try:
@@ -37,6 +37,7 @@ class GnuCashWriter:
             self.currency = self.book.get_table().lookup('CURRENCY', colMapping.get("currency", "CAD"))
             self._duplicate_index = set()
             self.set_import_date_range(import_dates)
+            self.force = force
             initialized = True
         finally:
             if not initialized:
@@ -144,9 +145,10 @@ class GnuCashWriter:
 
         if self._has_duplicate(date, amount):
             logging.warning(
-                f"Skipping duplicate transaction: {date}, {amount}, {acct}"
+                f"Duplicate transaction: {date}, {amount}, {acct} - {self.force and 'forcing import' or 'skipping'}"
             )
-            return False
+            if not self.force:
+                return False
 
         logging.info(f"Adding transaction: {date}, {description}, {amount}, {acct}, {xfer}")
         amount_cents = self._amount_to_cents(amount)

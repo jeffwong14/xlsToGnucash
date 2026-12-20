@@ -17,6 +17,7 @@ class ParseArgsTest(unittest.TestCase):
         ])
 
         self.assertFalse(args.debug)
+        self.assertFalse(args.force)
 
     def test_debug_flag_can_be_enabled(self) -> None:
         args = parse_args([
@@ -70,13 +71,17 @@ class MainImportTest(unittest.TestCase):
                 "-m", "mapping.yml",
                 "-a", "accounts.properties",
                 "-g", "book.gnucash",
+                "--force",
             ])
 
-        book, passed_mapping, passed_account_mapping, import_dates = writer_factory.call_args.args
+        book, passed_mapping, passed_account_mapping, import_dates = (
+            writer_factory.call_args.args
+        )
         self.assertEqual(
             (book, passed_mapping, passed_account_mapping),
             ("book.gnucash", mapping, account_mapping),
         )
+        self.assertTrue(writer_factory.call_args.kwargs["force"])
         self.assertEqual(list(import_dates), dates)
         self.assertEqual(writer.add_transaction.call_count, 2)
         writer.add_transaction.assert_any_call(

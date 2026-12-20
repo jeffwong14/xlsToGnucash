@@ -15,14 +15,6 @@ python -m xlstognc.Main \
 
 Run `python -m xlstognc.Main --help` to see all options.
 
-Each sheet mapping specifies one source account. Existing transactions in that
-account are indexed before import, using the import date range to detect matching dates and amounts.
-
-The program can also be run directly from the repository root:
-
-```bash
-python3 xlstognc/Main.py --help
-```
 ## Test
 
 Test cases in tests folder
@@ -57,3 +49,14 @@ docker run \
     --gnucash-file /data/book/yourfile.gnucash \
     --debug
 ```
+
+## Feature
+
+### De-duplication
+
+Each sheet mapping specifies one source account. Existing transactions in that
+account (and within the import date range) are indexed before import
+
+When there is transaction with the same date and amount in the source account, the row will be skipped.
+
+Force mode (```--force```) is supported to ignore the de-duplication above.

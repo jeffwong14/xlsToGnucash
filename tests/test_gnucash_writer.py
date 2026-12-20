@@ -164,6 +164,9 @@ class AddTransactionTest(unittest.TestCase):
             def GetGUID(self) -> str:
                 return "account-guid"
 
+            def GetName(self) -> str:
+                return "RBC"
+
         FakeQuery.results = [FakeSplit(import_start), FakeSplit(import_end)]
         account = FakeAccountWithSplits()
         session = MagicMock()
@@ -310,6 +313,9 @@ class AddTransactionTest(unittest.TestCase):
             def GetSplitList(self) -> list:
                 return []
 
+            def GetName(self) -> str:
+                return "RBC"
+
         class FakeMapping:
             def get(self, name: str) -> str:
                 return name
@@ -322,7 +328,7 @@ class AddTransactionTest(unittest.TestCase):
         writer._duplicate_index = set()
         account = FakeAccountWithSplits()
         writer.account = account
-        transfer = object()
+        transfer = FakeAccount("Dining")
         writer_globals = GnuCashWriter.add_transaction.__globals__
         with (
             patch.dict(
@@ -334,12 +340,26 @@ class AddTransactionTest(unittest.TestCase):
                 },
             ),
             patch.object(writer, "find_account", return_value=transfer),
+            self.assertLogs(level="DEBUG") as logs,
         ):
             result = writer.add_transaction(
                 posted_date, "description", 12.34, "transfer"
             )
 
         self.assertTrue(result)
+        self.assertTrue(
+            any(
+                "Transfer to accounts: transfer (Dining)" in message
+                for message in logs.output
+            )
+        )
+        self.assertTrue(
+            any(
+                "Adding transaction:" in message
+                and "RBC, Dining" in message
+                for message in logs.output
+            )
+        )
         self.assertEqual(transactions[0].posted_date, posted_date)
         self.assertEqual([split.parent for split in splits], [transactions[0]] * 2)
         self.assertEqual(transactions[0].currency, "USD")
@@ -375,6 +395,9 @@ class AddTransactionTest(unittest.TestCase):
             def GetGUID(self) -> str:
                 return "account-guid"
 
+            def GetName(self) -> str:
+                return "RBC"
+
         class FakeMapping:
             def get(self, name: str) -> str:
                 return name
@@ -401,7 +424,7 @@ class AddTransactionTest(unittest.TestCase):
             patch.object(
                 writer,
                 "find_account",
-                return_value=object(),
+                return_value=FakeAccount("Dining"),
             ),
         ):
             result = writer.add_transaction(
@@ -428,7 +451,7 @@ class AddTransactionTest(unittest.TestCase):
         writer.accountMapping = FakeMapping()
         writer.account_name = "account"
         writer.currency = object()
-        writer.account = object()
+        writer.account = FakeAccount("RBC")
         writer._duplicate_index = {(posted_date.date(), 115)}
         writer.force = True
         writer_globals = GnuCashWriter.add_transaction.__globals__
@@ -442,7 +465,11 @@ class AddTransactionTest(unittest.TestCase):
                     "GncNumeric": numeric_factory,
                 },
             ),
-            patch.object(writer, "find_account", return_value=object()),
+            patch.object(
+                writer,
+                "find_account",
+                return_value=FakeAccount("Dining"),
+            ),
         ):
             result = writer.add_transaction(
                 posted_date, "description", 1.15, "transfer"
@@ -504,6 +531,9 @@ class AddTransactionTest(unittest.TestCase):
             def GetGUID(self) -> str:
                 return "account-guid"
 
+            def GetName(self) -> str:
+                return "RBC"
+
         class FakeMapping:
             def get(self, name: str) -> str:
                 return name
@@ -518,7 +548,7 @@ class AddTransactionTest(unittest.TestCase):
         account = FakeAccountWithSplits()
         writer.account = account
         writer.set_import_date_range([posted_date])
-        transfer = object()
+        transfer = FakeAccount("Dining")
         writer_globals = GnuCashWriter.add_transaction.__globals__
         with (
             patch.dict(

@@ -39,6 +39,12 @@ class GnuCashWriter:
             self.set_import_date_range(import_dates)
             self.force = force
             initialized = True
+            account_name = self.account.GetName() if self.account else None
+            currency_code = self.currency.get_mnemonic() if self.currency else None
+            logging.info(
+                f"GnuCashWriter initialized for account: "
+                f"{self.account_name} ({account_name}), currency: {currency_code}"
+            )
         finally:
             if not initialized:
                 self.session.end()
@@ -135,9 +141,10 @@ class GnuCashWriter:
     def add_transaction(self, date, description, amount, xfer_name):
         acct = self.account
         xfer = self.find_account(self.accountMapping.get(xfer_name))
-        logging.debug(f"Finding accounts: " +
-                      f"acct={self.account_name} ({acct}), "
-                      f"xfer={xfer_name} ({xfer})")
+        transfer_account_name = xfer.GetName() if xfer else None
+        logging.debug(
+            f"Transfer to accounts: {xfer_name} ({transfer_account_name})"
+        )
 
         if not acct or not xfer:
             logging.warning(f"Skipping: account not found ({self.account_name}, {xfer_name})")
@@ -145,12 +152,15 @@ class GnuCashWriter:
 
         if self._has_duplicate(date, amount):
             logging.warning(
-                f"Duplicate transaction: {date}, {amount}, {acct} - {self.force and 'forcing import' or 'skipping'}"
+                f"Duplicate transaction: {date}, {amount} - {self.force and 'forcing import' or 'skipping'}"
             )
             if not self.force:
                 return False
 
-        logging.info(f"Adding transaction: {date}, {description}, {amount}, {acct}, {xfer}")
+        logging.info(
+            f"Adding transaction: {date}, {description}, {amount}, "
+            f"{acct.GetName()}, {xfer.GetName()}"
+        )
         amount_cents = self._amount_to_cents(amount)
         gnc_amount = GncNumeric(amount_cents, 100)
 

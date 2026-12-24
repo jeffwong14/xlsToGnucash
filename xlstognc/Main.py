@@ -53,31 +53,47 @@ def main(argv=None):
     logging.getLogger().setLevel(log_level)
 
     if __package__:
-        from .ExcelReader import ExcelReader
-        from .GnucashWriter import GnuCashWriter
         from .ParseColumnMapping import ParseColumnMapping
         from .AccountMapping import AccountMapping
     else:
-        from ExcelReader import ExcelReader
-        from GnucashWriter import GnuCashWriter
         from ParseColumnMapping import ParseColumnMapping
         from AccountMapping import AccountMapping
 
     mapping = ParseColumnMapping(args.mapping_file).get_mapping(args.filename, args.sheet)
     acct_mapping = AccountMapping(args.account_mapping_file)
-    excel = ExcelReader(mapping, args.filename, sheet=args.sheet)
+    if "asset" in mapping.get("columns", {}):
+        if __package__:
+            from .xlsReader.AssetBuyExcelReader import AssetBuyExcelReader
+            from .gnucashWriter.GnucashAssetBuyWriter import GnuCashAssetBuyWriter
+        else:
+            from xlstognc.xlsReader.AssetBuyExcelReader import AssetBuyExcelReader
+            from xlstognc.gnucashWriter.GnucashAssetBuyWriter import GnuCashAssetBuyWriter
+
+        excel = AssetBuyExcelReader(mapping, args.filename, sheet=args.sheet)
+        writer_class = GnuCashAssetBuyWriter
+    else:
+        if __package__:
+            from .xlsReader.SimpleTransferExcelReader import SimpleTransferExcelReader
+            from .gnucashWriter.GnucashTransactionWriter import GnuCashTransactionWriter
+        else:
+            from xlstognc.xlsReader.SimpleTransferExcelReader import SimpleTransferExcelReader
+            from xlstognc.gnucashWriter.GnucashTransactionWriter import GnuCashTransactionWriter
+
+        excel = SimpleTransferExcelReader(mapping, args.filename, sheet=args.sheet)
+        writer_class = GnuCashTransactionWriter
     df = excel.load()
 
     writer = None
     try:
         import_records = []
-        for _, row in df.iterrows():
+        for row_number, row in df.iterrows():
             data = excel.normalize_row(row)
             if data is None:
+                logging.debug(f"Skipping row {row_number + 1}")
                 continue  # Skip rows that don't meet the import criteria
             import_records.append(data)
 
-        writer = GnuCashWriter(
+        writer = writer_class(
             args.gnucash_file,
             mapping,
             acct_mapping,
@@ -86,12 +102,15 @@ def main(argv=None):
         )
         for data in import_records:
             logging.info(f"Importing transaction: {data}")
-            writer.add_transaction(
-                date=data["date"],
-                description=data["description"],
-                amount=data["amount"],
-                xfer_name=data["transfer"],
-            )
+            if "asset" in data:
+                writer.add_asset_buy(**data)
+            else:
+                writer.add_transaction(
+                    date=data["date"],
+                    description=data["description"],
+                    amount=data["amount"],
+                    xfer_name=data["transfer"],
+                )
         writer.save()
     except Exception as e:
         logging.error(f"An error occurred: {e}")

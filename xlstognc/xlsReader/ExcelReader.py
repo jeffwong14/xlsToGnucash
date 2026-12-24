@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import logging
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import pandas as pd
@@ -62,16 +63,41 @@ class ExcelReader:
             column_index = self._column_letter_to_index(column)
         return row.iloc[column_index]
 
+    def _should_import_row(self, row, columns):
+        if "import_flag" not in columns:
+            return True
+
+        import_flag_value = self._get_column_value(row, columns["import_flag"])
+        logging.debug(f"import_flag_value: {import_flag_value}")
+        value = str(import_flag_value).strip().lower()
+        if value in ("true", "yes"):
+            return True
+
+        try:
+            return Decimal(value) == 1
+        except InvalidOperation:
+            return False
+
+    def _any_missing_columns(self, rowData):
+        """Check if any of the required columns are missing in the row."""
+        for col in rowData.values():
+            if col == None or col == "":
+                return True
+        return False
+
     def normalize_row(self, row):
-        """Convert row values into a clean dict."""
+        """Convert a row into a clean dict."""
         colMap = self.colMapping["columns"]
-        if "import_flag" in colMap:
-            import_flag_value = self._get_column_value(row, colMap["import_flag"])
-            if str(import_flag_value).strip().lower() not in ("1", "true", "yes"):
-                return None  # Skip this row if the import flag is not set
-        return {
-            "date": pd.to_datetime(self._get_column_value(row, colMap["date"])).to_pydatetime(),
-            "description": str(self._get_column_value(row, colMap["description"])),
-            "amount": float(self._get_column_value(row, colMap["amount"])),
-            "transfer": str(self._get_column_value(row, colMap["transfer"])),
-        }
+        if not self._should_import_row(row, colMap):
+            logging.debug(f"import flag is false")
+            return None
+
+        data = self._get_row_data(row, colMap)
+        if self._any_missing_columns(data):
+            logging.warning(f"missing columns: {data}")
+            return None
+
+        return data
+
+    def _get_row_data(self, row, columns):
+        raise NotImplementedError

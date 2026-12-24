@@ -32,6 +32,19 @@ python3 -m unittest discover -s tests
 docker build -f Dockerfile -t financial:xlstognc
 ```
 
+### Timezone
+
+The image defaults to `America/New_York` and includes timezone data. Docker
+does not automatically inherit the host's timezone, so set `TZ` to an IANA
+timezone name when running the container if you need a different one:
+
+```bash
+docker run -e TZ=America/Los_Angeles ...
+```
+
+For a VS Code Dev Container, set `"containerEnv": { "TZ": "America/New_York" }`
+in `devcontainer.json`.
+
 ### Run
 
 Sample with mounting source Excel, config, and account book separately
@@ -51,6 +64,15 @@ docker run \
 ```
 
 ## Feature
+
+### Excel row formats
+
+Simple-transfer mappings use `SimpleTransferExcelReader` and normalize `date`,
+`description`, `amount`, and `transfer`. Asset-buy mappings use
+`AssetBuyExcelReader` and normalize `date`, `description`, `quantity`, `price`,
+`amount`, and `asset`. Asset-buy mappings are imported as investment buys,
+with an outgoing cash split and an incoming security split. The security split
+uses the asset account, share quantity, buy action, and description as its memo.
 
 ### De-duplication
 

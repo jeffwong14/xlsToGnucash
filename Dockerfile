@@ -2,10 +2,11 @@
 FROM alpine:3.23 AS base
 
 RUN apk update && apk upgrade \
-    && apk add --no-cache python3 py3-gnucash py3-pip libdbi libdbi-dev libdbi-drivers \
+    && apk add --no-cache python3 py3-gnucash py3-pip libdbi libdbi-dev libdbi-drivers tzdata \
     && python3 -m venv --system-site-packages /opt/venv
 
 ENV PATH="/opt/venv/bin:$PATH"
+ENV TZ="America/New_York"
 WORKDIR /app
 COPY requirements.txt requirements.txt
 RUN pip install --upgrade pip \
@@ -31,6 +32,6 @@ FROM base AS prod
 
 COPY xlstognc xlstognc
 
-ENTRYPOINT ["/opt/venv/bin/python", "/app/xlstognc/Main.py"]
+ENTRYPOINT ["/opt/venv/bin/python", "-m", "xlstognc.Main"]
 
 

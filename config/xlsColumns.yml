@@ -3,6 +3,7 @@ Rule1:
     - "AccountA.xlsx|Sheet1"
     - 'CreditCard-\d{4}-\d{2}\.xlsx|Sheet1'
   withHeader: true
+  headerRow: 1
   account: CIBC
   currency: CAD
   columns:

@@ -16,10 +16,11 @@ class ExcelReader:
 
     def load(self):
         with_header = bool(self.colMapping.get("withHeader", True))
+        header = self.colMapping.get("headerRow", 0 if with_header else None)
         df = pd.read_excel(
             self.filename,
             sheet_name=self.sheet,
-            header=0 if with_header else None,
+            header=header,
         )
         #log the rows read
         logging.info(f"Rows read from {self.filename}:{self.sheet}: {len(df)}")

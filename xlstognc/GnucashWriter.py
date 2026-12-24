@@ -1,6 +1,7 @@
 
 import logging
 from datetime import datetime, timedelta
+import os
 from typing import Any
 
 from gnucash import (
@@ -24,9 +25,39 @@ else:
 # Class: GnuCash Writer
 # ============================================================
 class GnuCashWriter:
+    def load(self, gnucash_file):
+        # Validate file existence
+        if not os.path.exists(gnucash_file):
+            raise FileNotFoundError(f"GnuCash file not found: {gnucash_file}")
+
+        # Check if file is SQLite
+        try:
+            logging.debug(f"Checking if file is a valid SQLite database: {gnucash_file}")
+            import sqlite3
+            sqlite3.connect(gnucash_file).close()
+
+            # Open GnuCash book
+            uri = f"sqlite3://{os.path.abspath(gnucash_file)}"
+            session = Session(uri)
+            return session
+        except sqlite3.DatabaseError as e:
+            logging.debug(f"File is not a valid SQLite database")
+        except Exception as e:
+            logging.debug(f"Failed to open SQLite GnuCash file", exc_info=True)
+        try:
+            # Attempt to open as XML GnuCash file
+            logging.debug(f"Attempting to open as XML GnuCash file: {gnucash_file}")
+            session = Session(gnucash_file, readonly=True)
+            return session
+        except Exception as e:
+            logging.debug(f"Failed to open as XML GnuCash file", exc_info=True)
+        
+        logging.error(f"Failed to open GnuCash book: {gnucash_file}")
+        raise RuntimeError(f"Failed to open GnuCash book")
+
     def __init__(self, gnucash_file, colMapping: dict[str, Any],
             accountMapping: AccountMapping, import_dates, force=False):
-        self.session = Session(gnucash_file)
+        self.session = self.load(gnucash_file)
         initialized = False
         try:
             self.book = self.session.get_book()

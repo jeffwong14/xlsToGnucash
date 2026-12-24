@@ -173,7 +173,7 @@ class AddTransactionTest(unittest.TestCase):
         mapping = MagicMock()
         mapping.get.return_value = "mapped account"
         with (
-            patch.dict(GnuCashWriter.__init__.__globals__, {"Session": lambda _: session}),
+            patch.object(GnuCashWriter, "load", return_value=session) as load,
             patch.object(GnuCashWriter, "find_account", return_value=account) as find_account,
         ):
             writer = GnuCashWriter(
@@ -183,6 +183,7 @@ class AddTransactionTest(unittest.TestCase):
                 [import_start, import_end],
             )
 
+        load.assert_called_once_with("book")
         mapping.get.assert_called_once_with("account")
         find_account.assert_called_once_with("mapped account")
         self.assertIs(writer.account, account)
@@ -221,7 +222,7 @@ class AddTransactionTest(unittest.TestCase):
         account = MagicMock()
         FakeQuery.run_error = RuntimeError("index failed")
         with (
-            patch.dict(GnuCashWriter.__init__.__globals__, {"Session": lambda _: session}),
+            patch.object(GnuCashWriter, "load", return_value=session) as load,
             patch.object(GnuCashWriter, "find_account", return_value=account),
         ):
             with self.assertRaisesRegex(RuntimeError, "index failed"):
@@ -232,13 +233,14 @@ class AddTransactionTest(unittest.TestCase):
                     [datetime(2026, 1, 1)],
                 )
 
+        load.assert_called_once_with("book")
         session.end.assert_called_once_with()
         self.assertTrue(FakeQuery.instances[0].destroyed)
 
     def test_missing_source_account_skips_transaction(self) -> None:
         session = MagicMock()
         with (
-            patch.dict(GnuCashWriter.__init__.__globals__, {"Session": lambda _: session}),
+            patch.object(GnuCashWriter, "load", return_value=session) as load,
             patch.object(GnuCashWriter, "find_account", return_value=None),
         ):
             writer = GnuCashWriter(
@@ -252,6 +254,7 @@ class AddTransactionTest(unittest.TestCase):
                     datetime(2026, 1, 1), "description", 1.0, "transfer"
                 )
             )
+        load.assert_called_once_with("book")
 
     def test_sets_posted_date_with_gnucash_binding_method(self) -> None:
         posted_date = datetime(2026, 12, 16)

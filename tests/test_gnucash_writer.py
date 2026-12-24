@@ -73,7 +73,9 @@ with patch.dict(
         "gnucash.gnucash_core": gnucash_core_module,
     },
 ):
-    from xlstognc.GnucashWriter import GnuCashWriter
+    from xlstognc.gnucashWriter.GnucashTransactionWriter import GnuCashTransactionWriter
+    from xlstognc.gnucashWriter.GnucashAssetBuyWriter import GnuCashAssetBuyWriter
+    from xlstognc.gnucashWriter.GnucashWriter import GnuCashWriter
 
 
 class FakeAccount:
@@ -243,7 +245,7 @@ class AddTransactionTest(unittest.TestCase):
             patch.object(GnuCashWriter, "load", return_value=session) as load,
             patch.object(GnuCashWriter, "find_account", return_value=None),
         ):
-            writer = GnuCashWriter(
+            writer = GnuCashTransactionWriter(
                 "book",
                 {"account": "account"},
                 MagicMock(),
@@ -323,7 +325,7 @@ class AddTransactionTest(unittest.TestCase):
             def get(self, name: str) -> str:
                 return name
 
-        writer = object.__new__(GnuCashWriter)
+        writer = object.__new__(GnuCashTransactionWriter)
         writer.book = FakeBook()
         writer.accountMapping = FakeMapping()
         writer.account_name = "account"
@@ -332,7 +334,7 @@ class AddTransactionTest(unittest.TestCase):
         account = FakeAccountWithSplits()
         writer.account = account
         transfer = FakeAccount("Dining")
-        writer_globals = GnuCashWriter.add_transaction.__globals__
+        writer_globals = GnuCashTransactionWriter.add_transaction.__globals__
         with (
             patch.dict(
                 writer_globals,
@@ -405,7 +407,7 @@ class AddTransactionTest(unittest.TestCase):
             def get(self, name: str) -> str:
                 return name
 
-        writer = object.__new__(GnuCashWriter)
+        writer = object.__new__(GnuCashTransactionWriter)
         writer.book = FakeBook()
         writer.accountMapping = FakeMapping()
         writer.account_name = "account"
@@ -415,7 +417,7 @@ class AddTransactionTest(unittest.TestCase):
         writer.force = False
         FakeQuery.results = [FakeSplit()]
         writer.set_import_date_range([posted_date])
-        writer_globals = GnuCashWriter.add_transaction.__globals__
+        writer_globals = GnuCashTransactionWriter.add_transaction.__globals__
         with (
             patch.dict(
                 writer_globals,
@@ -449,7 +451,7 @@ class AddTransactionTest(unittest.TestCase):
             def get(self, name: str) -> str:
                 return name
 
-        writer = object.__new__(GnuCashWriter)
+        writer = object.__new__(GnuCashTransactionWriter)
         writer.book = FakeBook()
         writer.accountMapping = FakeMapping()
         writer.account_name = "account"
@@ -457,7 +459,7 @@ class AddTransactionTest(unittest.TestCase):
         writer.account = FakeAccount("RBC")
         writer._duplicate_index = {(posted_date.date(), 115)}
         writer.force = True
-        writer_globals = GnuCashWriter.add_transaction.__globals__
+        writer_globals = GnuCashTransactionWriter.add_transaction.__globals__
         transaction_factory = MagicMock(return_value=transaction)
         with (
             patch.dict(
@@ -541,7 +543,7 @@ class AddTransactionTest(unittest.TestCase):
             def get(self, name: str) -> str:
                 return name
 
-        writer = object.__new__(GnuCashWriter)
+        writer = object.__new__(GnuCashTransactionWriter)
         writer.book = FakeBook()
         writer.accountMapping = FakeMapping()
         writer.account_name = "account"
@@ -552,7 +554,7 @@ class AddTransactionTest(unittest.TestCase):
         writer.account = account
         writer.set_import_date_range([posted_date])
         transfer = FakeAccount("Dining")
-        writer_globals = GnuCashWriter.add_transaction.__globals__
+        writer_globals = GnuCashTransactionWriter.add_transaction.__globals__
         with (
             patch.dict(
                 writer_globals,
@@ -579,6 +581,129 @@ class AddTransactionTest(unittest.TestCase):
         self.assertFalse(duplicate_result)
         self.assertEqual(FakeQuery.instances[0].run_calls, 1)
         self.assertEqual(len(transactions), 1)
+
+
+class AddAssetBuyTest(unittest.TestCase):
+    def test_creates_balanced_cash_and_security_splits(self) -> None:
+        posted_date = datetime(2026, 11, 25)
+        transaction_instances = []
+        split_instances = []
+
+        class FakeTransaction:
+            def __init__(self, _book) -> None:
+                transaction_instances.append(self)
+
+            def BeginEdit(self) -> None:
+                pass
+
+            def SetDescription(self, description: str) -> None:
+                self.description = description
+
+            def SetDatePostedSecs(self, date: datetime) -> None:
+                self.date = date
+
+            def SetCurrency(self, currency) -> None:
+                self.currency = currency
+
+            def CommitEdit(self) -> None:
+                self.committed = True
+
+        class FakeSplit:
+            def __init__(self, _book) -> None:
+                split_instances.append(self)
+
+            def SetParent(self, parent) -> None:
+                self.parent = parent
+
+            def SetAccount(self, account) -> None:
+                self.account = account
+
+            def SetValue(self, value) -> None:
+                self.value = value
+
+            def SetAmount(self, amount) -> None:
+                self.amount = amount
+
+            def SetAction(self, action: str) -> None:
+                self.action = action
+
+            def SetMemo(self, memo: str) -> None:
+                self.memo = memo
+
+        class FakeNumeric:
+            def __init__(self, numerator: int, denominator: int) -> None:
+                self.numerator = numerator
+                self.denominator = denominator
+
+            def neg(self):
+                return FakeNumeric(-self.numerator, self.denominator)
+
+        class FakeMapping:
+            def get(self, name: str) -> str:
+                self.name = name
+                return "Brokerage:Infrastructure ETF"
+
+        writer = object.__new__(GnuCashAssetBuyWriter)
+        writer.book = FakeBook()
+        writer.accountMapping = FakeMapping()
+        writer.account_name = "cash"
+        writer.account = FakeAccount("Cash")
+        writer.currency = "CAD"
+        writer._duplicate_index = set()
+        writer.force = False
+        security_account = FakeAccount("Russell Investments Global Infrastructure Pool ETF")
+        writer_globals = GnuCashAssetBuyWriter.add_asset_buy.__globals__
+
+        with (
+            patch.dict(
+                writer_globals,
+                {
+                    "Transaction": FakeTransaction,
+                    "Split": FakeSplit,
+                    "GncNumeric": FakeNumeric,
+                },
+            ),
+            patch.object(writer, "find_account", return_value=security_account),
+        ):
+            result = writer.add_asset_buy(
+                posted_date,
+                "Dividend - reinvestment",
+                0.3848,
+                23.96,
+                9.22,
+                "Infrastructure ETF",
+            )
+            duplicate_result = writer.add_asset_buy(
+                posted_date,
+                "Dividend - reinvestment",
+                0.3848,
+                23.96,
+                9.22,
+                "Infrastructure ETF",
+            )
+
+        self.assertTrue(result)
+        self.assertFalse(duplicate_result)
+        self.assertEqual(len(transaction_instances), 1)
+        transaction = transaction_instances[0]
+        cash_split, security_split = split_instances
+        self.assertEqual(transaction.description, "Dividend - reinvestment")
+        self.assertEqual(transaction.date, posted_date)
+        self.assertEqual(transaction.currency, "CAD")
+        self.assertTrue(transaction.committed)
+        self.assertIs(cash_split.parent, transaction)
+        self.assertIs(security_split.parent, transaction)
+        self.assertEqual(cash_split.account.GetName(), "Cash")
+        self.assertIs(security_split.account, security_account)
+        self.assertEqual((cash_split.amount.numerator, cash_split.amount.denominator), (-922, 100))
+        self.assertEqual((security_split.value.numerator, security_split.value.denominator), (922, 100))
+        self.assertEqual(
+            (security_split.amount.numerator, security_split.amount.denominator),
+            (481, 1250),
+        )
+        self.assertEqual(security_split.action, "Buy")
+        self.assertEqual(security_split.memo, "Dividend - reinvestment")
+        self.assertIn((posted_date.date(), -922), writer._duplicate_index)
 
 
 if __name__ == "__main__":

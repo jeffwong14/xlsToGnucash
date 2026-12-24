@@ -54,16 +54,20 @@ class MainImportTest(unittest.TestCase):
         writer_factory = MagicMock(return_value=writer)
         modules = {}
         for module_name, class_name, value in (
-            ("ExcelReader", "ExcelReader", MagicMock(return_value=reader)),
-            ("GnucashWriter", "GnuCashWriter", writer_factory),
-            ("ParseColumnMapping", "ParseColumnMapping", MagicMock(
+            (
+                "xlstognc.xlsReader.SimpleTransferExcelReader",
+                "SimpleTransferExcelReader",
+                MagicMock(return_value=reader),
+            ),
+            ("xlstognc.gnucashWriter.GnucashTransactionWriter", "GnuCashTransactionWriter", writer_factory),
+            ("xlstognc.ParseColumnMapping", "ParseColumnMapping", MagicMock(
                 return_value=MagicMock(get_mapping=MagicMock(return_value=mapping))
             )),
-            ("AccountMapping", "AccountMapping", MagicMock(return_value=account_mapping)),
+            ("xlstognc.AccountMapping", "AccountMapping", MagicMock(return_value=account_mapping)),
         ):
             module = ModuleType(module_name)
             setattr(module, class_name, value)
-            modules[f"xlstognc.{module_name}"] = module
+            modules[module_name] = module
 
         with patch.dict(sys.modules, modules):
             main([
@@ -88,6 +92,66 @@ class MainImportTest(unittest.TestCase):
             date=dates[0], description="description", amount=1.0,
             xfer_name="transfer",
         )
+        writer.save.assert_called_once_with()
+        writer.close.assert_called_once_with()
+
+    def test_routes_asset_buy_mapping_to_asset_reader_and_writer(self) -> None:
+        record = {
+            "date": datetime(2026, 11, 25),
+            "description": "Dividend - reinvestment",
+            "quantity": 0.3848,
+            "price": 23.96,
+            "amount": 9.22,
+            "asset": "Infrastructure ETF",
+        }
+        mapping = {"account": "cash", "columns": {"asset": "AssetAccount"}}
+        reader = MagicMock()
+        reader.load.return_value.iterrows.return_value = [(0, record)]
+        reader.normalize_row.return_value = record
+        reader_factory = MagicMock(return_value=reader)
+        writer = MagicMock()
+        writer_factory = MagicMock(return_value=writer)
+        modules = {}
+        for module_name, class_name, value in (
+            (
+                "xlstognc.xlsReader.AssetBuyExcelReader",
+                "AssetBuyExcelReader",
+                reader_factory,
+            ),
+            (
+                "xlstognc.gnucashWriter.GnucashAssetBuyWriter",
+                "GnuCashAssetBuyWriter",
+                writer_factory,
+            ),
+            (
+                "xlstognc.ParseColumnMapping",
+                "ParseColumnMapping",
+                MagicMock(
+                    return_value=MagicMock(get_mapping=MagicMock(return_value=mapping))
+                ),
+            ),
+            (
+                "xlstognc.AccountMapping",
+                "AccountMapping",
+                MagicMock(return_value=object()),
+            ),
+        ):
+            module = ModuleType(module_name)
+            setattr(module, class_name, value)
+            modules[module_name] = module
+
+        with patch.dict(sys.modules, modules):
+            main([
+                "-f", "assets.xlsx",
+                "-m", "mapping.yml",
+                "-a", "accounts.properties",
+                "-g", "book.gnucash",
+            ])
+
+        reader_factory.assert_called_once_with(
+            mapping, "assets.xlsx", sheet="Sheet1"
+        )
+        writer.add_asset_buy.assert_called_once_with(**record)
         writer.save.assert_called_once_with()
         writer.close.assert_called_once_with()
 

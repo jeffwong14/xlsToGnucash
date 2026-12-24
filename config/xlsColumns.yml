@@ -24,3 +24,18 @@ Rule2:
     amount: C
     transfer: D
     import_flag: E
+Rule3:
+  sheets:
+    - 'TD-\d{4}-\d{2}\.xlsx|Sheet1'
+  withHeader: true
+  headerRow: 1
+  account: TD TFSA
+  currency: CAD
+  columns:
+    date: Date
+    description: Description
+    quantity: Quantity
+    price: Price
+    amount: Amount
+    asset: AssetAccount
+    import_flag: Import

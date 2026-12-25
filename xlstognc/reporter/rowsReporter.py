@@ -16,4 +16,4 @@ class rowsReporter():
         #sort the rows by row number
         self.rows.sort(key=lambda x: x.row)
         for row in self.rows:
-            print(f"Row {row.row}: {row.status} - {row.message}")
+            print(f"Row {row.row}: {row.getStatusSign()} {row.status} - {row.message}")

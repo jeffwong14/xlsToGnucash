@@ -68,8 +68,8 @@ class ExcelReaderTest(unittest.TestCase):
         self.assertIsNone(reader.normalize_row(0, row, reporter))
         self.assertEqual(len(reporter.rows), 1)
         self.assertEqual(reporter.rows[0].row, 1)
-        self.assertEqual(reporter.rows[0].status, "skipped")
-        self.assertEqual(reporter.rows[0].message, "import flag is false")
+        self.assertEqual(reporter.rows[0].status, "Skipped")
+        self.assertEqual(reporter.rows[0].message, "Import = false")
 
     def test_normalizes_asset_buy_rows_and_respects_import_flag(self):
         mapping = {
@@ -111,8 +111,8 @@ class ExcelReaderTest(unittest.TestCase):
         self.assertIsNone(reader.normalize_row(1, row, reporter))
         self.assertEqual(len(reporter.rows), 1)
         self.assertEqual(reporter.rows[0].row, 2)
-        self.assertEqual(reporter.rows[0].status, "skipped")
-        self.assertEqual(reporter.rows[0].message, "import flag is false")
+        self.assertEqual(reporter.rows[0].status, "Skipped")
+        self.assertEqual(reporter.rows[0].message, "Import = false")
 
 
 if __name__ == "__main__":

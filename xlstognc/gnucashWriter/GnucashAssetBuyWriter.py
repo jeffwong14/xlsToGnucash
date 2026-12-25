@@ -16,26 +16,13 @@ class GnuCashAssetBuyWriter(GnuCashWriter):
         numerator, denominator = Decimal(str(value)).as_integer_ratio()
         return GncNumeric(numerator, denominator)
 
-    def add_asset_buy(self, date, description, quantity, price, amount, asset):
-        asset_account = self.find_account(self.accountMapping.get(asset))
-        if not self.account or not asset_account:
-            logging.warning(
-                f"Skipping: account not found ({self.account_name}, {asset})"
-            )
-            return False
+    def _add_transaction(self, record: dict[str, any], xfer_account):
+        date = record.get("date")
+        description = record.get("description", "")
+        amount = record.get("amount")
+        quantity = record.get("quantity")
 
-        if self._has_duplicate(date, -amount):
-            logging.warning(
-                f"Duplicate transaction: {date}, {amount} - "
-                f"{self.force and 'forcing import' or 'skipping'}"
-            )
-            if not self.force:
-                return False
 
-        logging.info(
-            f"Adding asset buy: {date}, {asset_account.GetName()}, {description}, "
-            f"{quantity} shares at {price}, total {amount}"
-        )
         total_cents = self._amount_to_cents(amount)
         total = GncNumeric(total_cents, 100)
         shares = self._decimal_to_numeric(quantity)
@@ -54,7 +41,7 @@ class GnuCashAssetBuyWriter(GnuCashWriter):
 
         asset_split = Split(self.book)
         asset_split.SetParent(txn)
-        asset_split.SetAccount(asset_account)
+        asset_split.SetAccount(xfer_account)
         asset_split.SetValue(total)
         asset_split.SetAmount(shares)
         asset_split.SetAction("Buy")

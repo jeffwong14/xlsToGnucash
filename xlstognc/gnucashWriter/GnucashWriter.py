@@ -17,8 +17,10 @@ from gnucash.gnucash_core import QueryDatePredicate
 
 if __package__:
     from ..AccountMapping import AccountMapping
+    from ..reporter.rowsReporter import rowsReporter
 else:
     from AccountMapping import AccountMapping
+    from reporter.rowsReporter import rowsReporter
 
 # ============================================================
 # Class: GnuCash Writer
@@ -168,6 +170,44 @@ class GnuCashWriter:
         target_key = self._duplicate_key(date, self._amount_to_cents(amount))
         return target_key in self._duplicate_index
 
+    def do_transaction(self, record: dict[str, Any], reporter: rowsReporter):
+        acct = self.account
+        xfer_name = record.get("asset")
+        xfer = self.find_account(self.accountMapping.get(xfer_name))
+        transfer_account_name = xfer.GetName() if xfer else None
+        logging.debug(
+            f"Transfer to accounts: {xfer_name} ({transfer_account_name})"
+        )
+        if not acct or not xfer:
+            reporter.addRow(
+                record.get("rowNum"), "failed", f"account not found ({self.account_name}, {xfer_name})")
+            logging.warning(f"Skipping: account not found ({self.account_name}, {xfer_name})")
+            return False
+
+        date = record.get("date")
+        amount = record.get("amount")
+        description = record.get("description", "")
+        duplicate_amount = -amount if "quantity" in record else amount
+        if self._has_duplicate(date, duplicate_amount):
+            logging.warning(
+                f"Duplicate transaction: {date}, {amount} - {self.force and 'forcing import' or 'skipping'}"
+            )
+            if not self.force:
+                reporter.addRow(
+                    record.get("rowNum"), "duplicated", f"Duplicate transaction: {date}, {amount}")
+                return False
+
+        logging.info(
+            f"Adding transaction: {date}, {description}, {amount}, "
+            f"{acct.GetName()}, {xfer.GetName()}"
+        )
+        result = self._add_transaction(record, xfer)
+        reporter.addRow(record.get("rowNum"), "imported", f"Imported transaction: {date}, {amount}")
+        return result
+
+    def _add_transaction(self, record: dict[str, Any], xfer_account):
+        raise NotImplementedError
+    
     def save(self):
         self.session.save()
 

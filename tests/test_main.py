@@ -2,7 +2,7 @@ import unittest
 import sys
 from datetime import datetime
 from types import ModuleType
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from xlstognc.Main import main, parse_args
 
@@ -49,7 +49,7 @@ class MainImportTest(unittest.TestCase):
         account_mapping = object()
         reader = MagicMock()
         reader.load.return_value.iterrows.return_value = enumerate(records)
-        reader.normalize_row.side_effect = lambda row: row
+        reader.normalize_row.side_effect = lambda row_number, row, reporter: row
         writer = MagicMock()
         writer_factory = MagicMock(return_value=writer)
         modules = {}
@@ -87,10 +87,10 @@ class MainImportTest(unittest.TestCase):
         )
         self.assertTrue(writer_factory.call_args.kwargs["force"])
         self.assertEqual(list(import_dates), dates)
-        self.assertEqual(writer.add_transaction.call_count, 2)
-        writer.add_transaction.assert_any_call(
-            date=dates[0], description="description", amount=1.0,
-            xfer_name="transfer",
+        self.assertEqual(writer.do_transaction.call_count, 2)
+        writer.do_transaction.assert_any_call(
+            records[0],
+            ANY,
         )
         writer.save.assert_called_once_with()
         writer.close.assert_called_once_with()
@@ -151,7 +151,10 @@ class MainImportTest(unittest.TestCase):
         reader_factory.assert_called_once_with(
             mapping, "assets.xlsx", sheet="Sheet1"
         )
-        writer.add_asset_buy.assert_called_once_with(**record)
+        writer.do_transaction.assert_called_once()
+        call_record, call_reporter = writer.do_transaction.call_args.args
+        self.assertIs(call_record, record)
+        self.assertIsNotNone(call_reporter)
         writer.save.assert_called_once_with()
         writer.close.assert_called_once_with()
 

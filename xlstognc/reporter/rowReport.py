@@ -1,0 +1,15 @@
+
+class rowReport():
+    def __init__(self, row: int):
+        self.row = row
+        self.status = None
+        self.message = None
+
+    def setStatus(self, status):
+        self.status = status
+
+    def setMessage(self, message):
+        self.message = message
+    
+    def toString(self):
+        return f"Row: {self.row}, Status: {self.status}, Message: {self.message}"

@@ -1,6 +1,11 @@
 import argparse
 import logging
 
+if __package__:
+    from .reporter.rowsReporter import rowsReporter
+else:
+    from xlstognc.reporter.rowsReporter import rowsReporter
+
 # ============================================================
 # Main Workflow
 # ============================================================
@@ -84,10 +89,11 @@ def main(argv=None):
     df = excel.load()
 
     writer = None
+    reporter = rowsReporter()
     try:
         import_records = []
         for row_number, row in df.iterrows():
-            data = excel.normalize_row(row)
+            data = excel.normalize_row(row_number, row, reporter)
             if data is None:
                 logging.debug(f"Skipping row {row_number + 1}")
                 continue  # Skip rows that don't meet the import criteria
@@ -102,15 +108,7 @@ def main(argv=None):
         )
         for data in import_records:
             logging.info(f"Importing transaction: {data}")
-            if "asset" in data:
-                writer.add_asset_buy(**data)
-            else:
-                writer.add_transaction(
-                    date=data["date"],
-                    description=data["description"],
-                    amount=data["amount"],
-                    xfer_name=data["transfer"],
-                )
+            writer.do_transaction(data, reporter)
         writer.save()
     except Exception as e:
         logging.error(f"An error occurred: {e}")

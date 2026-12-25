@@ -13,5 +13,5 @@ class SimpleTransferExcelReader(ExcelReader):
             "date": pd.to_datetime(self._get_column_value(row, colMap["date"])).to_pydatetime(),
             "description": str(self._get_column_value(row, colMap["description"])),
             "amount": float(self._get_column_value(row, colMap["amount"])),
-            "transfer": str(self._get_column_value(row, colMap["transfer"])),
+            "asset": str(self._get_column_value(row, colMap["transfer"])),
         }

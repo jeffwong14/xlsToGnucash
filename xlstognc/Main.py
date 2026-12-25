@@ -1,10 +1,7 @@
 import argparse
 import logging
 
-if __package__:
-    from .reporter.rowsReporter import rowsReporter
-else:
-    from xlstognc.reporter.rowsReporter import rowsReporter
+from .reporter.rowsReporter import rowsReporter
 
 # ============================================================
 # Main Workflow
@@ -57,32 +54,20 @@ def main(argv=None):
     logging.basicConfig(level=log_level, format="%(asctime)s - %(levelname)s - %(message)s")
     logging.getLogger().setLevel(log_level)
 
-    if __package__:
-        from .ParseColumnMapping import ParseColumnMapping
-        from .AccountMapping import AccountMapping
-    else:
-        from ParseColumnMapping import ParseColumnMapping
-        from AccountMapping import AccountMapping
+    from .ParseColumnMapping import ParseColumnMapping
+    from .AccountMapping import AccountMapping
 
     mapping = ParseColumnMapping(args.mapping_file).get_mapping(args.filename, args.sheet)
     acct_mapping = AccountMapping(args.account_mapping_file)
     if "asset" in mapping.get("columns", {}):
-        if __package__:
-            from .xlsReader.AssetBuyExcelReader import AssetBuyExcelReader
-            from .gnucashWriter.GnucashAssetBuyWriter import GnuCashAssetBuyWriter
-        else:
-            from xlstognc.xlsReader.AssetBuyExcelReader import AssetBuyExcelReader
-            from xlstognc.gnucashWriter.GnucashAssetBuyWriter import GnuCashAssetBuyWriter
+        from .xlsReader.AssetBuyExcelReader import AssetBuyExcelReader
+        from .gnucashWriter.GnucashAssetBuyWriter import GnuCashAssetBuyWriter
 
         excel = AssetBuyExcelReader(mapping, args.filename, sheet=args.sheet)
         writer_class = GnuCashAssetBuyWriter
     else:
-        if __package__:
-            from .xlsReader.SimpleTransferExcelReader import SimpleTransferExcelReader
-            from .gnucashWriter.GnucashTransactionWriter import GnuCashTransactionWriter
-        else:
-            from xlstognc.xlsReader.SimpleTransferExcelReader import SimpleTransferExcelReader
-            from xlstognc.gnucashWriter.GnucashTransactionWriter import GnuCashTransactionWriter
+        from .xlsReader.SimpleTransferExcelReader import SimpleTransferExcelReader
+        from .gnucashWriter.GnucashTransactionWriter import GnuCashTransactionWriter
 
         excel = SimpleTransferExcelReader(mapping, args.filename, sheet=args.sheet)
         writer_class = GnuCashTransactionWriter
@@ -116,6 +101,7 @@ def main(argv=None):
         if writer is not None:
             writer.close()
     print("Import complete.")
+    reporter.printReport()
 
 
 if __name__ == "__main__":

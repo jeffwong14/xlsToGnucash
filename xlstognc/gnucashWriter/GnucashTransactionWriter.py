@@ -3,11 +3,7 @@ import logging
 from gnucash import Split, Transaction
 from gnucash.gnucash_core import GncNumeric
 
-if __package__:
-    from .GnucashWriter import GnuCashWriter
-else:
-    from xlstognc.gnucashWriter.GnucashWriter import GnuCashWriter
-
+from .GnucashWriter import GnuCashWriter
 
 class GnuCashTransactionWriter(GnuCashWriter):
     def _add_transaction(self, record: dict[str, any], xfer_account):

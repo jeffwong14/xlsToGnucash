@@ -1,8 +1,5 @@
 
-if __package__:
-    from .rowReport import rowReport
-else:
-    from xlstognc.reporter.rowReport import rowReport
+from .rowReport import rowReport
 
 class rowsReporter():
 
@@ -14,3 +11,9 @@ class rowsReporter():
         row_reporter.setStatus(status)
         row_reporter.setMessage(message)
         self.rows.append(row_reporter)
+
+    def printReport(self):
+        #sort the rows by row number
+        self.rows.sort(key=lambda x: x.row)
+        for row in self.rows:
+            print(f"Row {row.row}: {row.status} - {row.message}")

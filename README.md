@@ -14,6 +14,7 @@ python -m xlstognc.Main \
 ```
 
 Run `python -m xlstognc.Main --help` to see all options.
+Run from the repository root with `-m`; invoking `xlstognc/Main.py` directly is not supported.
 
 ## Test
 

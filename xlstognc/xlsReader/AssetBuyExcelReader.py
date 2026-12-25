@@ -1,9 +1,6 @@
 import pandas as pd
 
-if __package__:
-    from .ExcelReader import ExcelReader
-else:
-    from xlstognc.xlsReader.ExcelReader import ExcelReader
+from .ExcelReader import ExcelReader
 
 
 class AssetBuyExcelReader(ExcelReader):

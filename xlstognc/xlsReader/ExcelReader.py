@@ -7,10 +7,7 @@ from typing import Any
 import pandas as pd
 from pandas import Series
 
-if __package__:
-    from ..reporter.rowsReporter import rowsReporter
-else:
-    from xlstognc.reporter.rowsReporter import rowsReporter
+from ..reporter.rowsReporter import rowsReporter
 
 # ============================================================
 # Class: Excel Reader
@@ -95,13 +92,13 @@ class ExcelReader:
         """Convert a row into a clean dict."""
         colMap = self.colMapping["columns"]
         if not self._should_import_row(row, colMap):
-            reporter.addRow(rowNum + 1, "skipped", "import flag is false")
+            reporter.addRow(rowNum + 1, "Skipped", "Import = false")
             logging.debug(f"import flag is false")
             return None
 
         data = self._get_row_data(row, colMap)
         if self._any_missing_columns(data):
-            reporter.addRow(rowNum + 1, "missed", "missing columns")
+            reporter.addRow(rowNum + 1, "Missed", f"Columns data: {data}")
             logging.warning(f"missing columns: {data}")
             return None
 

@@ -15,12 +15,8 @@ from gnucash import (
 )
 from gnucash.gnucash_core import QueryDatePredicate
 
-if __package__:
-    from ..AccountMapping import AccountMapping
-    from ..reporter.rowsReporter import rowsReporter
-else:
-    from AccountMapping import AccountMapping
-    from reporter.rowsReporter import rowsReporter
+from ..AccountMapping import AccountMapping
+from ..reporter.rowsReporter import rowsReporter
 
 # ============================================================
 # Class: GnuCash Writer
@@ -180,7 +176,7 @@ class GnuCashWriter:
         )
         if not acct or not xfer:
             reporter.addRow(
-                record.get("rowNum"), "failed", f"account not found ({self.account_name}, {xfer_name})")
+                record.get("rowNum"), "Failed", f"Account not found ({self.account_name}, {xfer_name})")
             logging.warning(f"Skipping: account not found ({self.account_name}, {xfer_name})")
             return False
 
@@ -194,7 +190,7 @@ class GnuCashWriter:
             )
             if not self.force:
                 reporter.addRow(
-                    record.get("rowNum"), "duplicated", f"Duplicate transaction: {date}, {amount}")
+                    record.get("rowNum"), "Duplicated", f"Detail: {date}, {amount}")
                 return False
 
         logging.info(
@@ -202,7 +198,7 @@ class GnuCashWriter:
             f"{acct.GetName()}, {xfer.GetName()}"
         )
         result = self._add_transaction(record, xfer)
-        reporter.addRow(record.get("rowNum"), "imported", f"Imported transaction: {date}, {amount}")
+        reporter.addRow(record.get("rowNum"), "Imported", f"Detail: {date}, {amount}")
         return result
 
     def _add_transaction(self, record: dict[str, Any], xfer_account):

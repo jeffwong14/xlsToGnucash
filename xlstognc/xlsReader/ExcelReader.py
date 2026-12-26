@@ -70,7 +70,12 @@ class ExcelReader:
         if "import_flag" not in columns:
             return True
 
-        import_flag_value = self._get_column_value(row, columns["import_flag"])
+        try:
+            import_flag_value = self._get_column_value(row, columns["import_flag"])
+        except IndexError as e:
+            logging.debug(f"No import flag column")
+            return False
+
         value = str(import_flag_value).strip().lower()
         if value in ("true", "yes"):
             return True

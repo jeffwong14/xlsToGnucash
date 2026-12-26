@@ -96,7 +96,7 @@ def main(argv=None):
             writer.do_transaction(data, reporter)
         writer.save()
     except Exception as e:
-        logging.error(f"An error occurred: {e}")
+        logging.error(f"An error occurred: {e}", exc_info=args.debug)
     finally:
         if writer is not None:
             writer.close()
